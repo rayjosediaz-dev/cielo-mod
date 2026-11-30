@@ -11,7 +11,6 @@ struct Editor: View {
  @State private var output: URL?
  @State private var importing = false
  @State private var pickingPhoto = false
- @State private var importingImage = false
  @State private var mapSize = ""
  @State private var busy = false
  @State private var status = "Selecciona tu mapa y una imagen."
@@ -23,7 +22,6 @@ struct Editor: View {
    Text("Editor de texturas Unity · iOS").foregroundStyle(.secondary)
    Button { importing = true } label: { tile("Importar archivo", map.map { $0.lastPathComponent + " · " + mapSize } ?? "Seleccionar mapa original", "folder") }.disabled(busy)
    Button { pickingPhoto = true } label: { tile("Importar imagen", image == nil ? "Seleccionar foto" : "Imagen preparada", "photo.badge.plus") }.disabled(busy)
-   Button { importingImage = true } label: { tile("Imagen desde Archivos", "Importar JPG, PNG o HEIC", "doc.badge.plus") }.disabled(busy)
    if let image, let preview = UIImage(data: image) { Image(uiImage: preview).resizable().scaledToFit().frame(maxHeight: 150).clipShape(RoundedRectangle(cornerRadius: 12)) }
    Button { Task { await replace() } } label: { tile("Reemplazar imágenes", "Procesar texturas del cielo", "arrow.triangle.2.circlepath") }.disabled(map == nil || image == nil || busy)
    if let output { ShareLink(item: output) { tile("Compartir archivo", output.lastPathComponent, "square.and.arrow.up") } } else { tile("Compartir archivo", "Disponible después del reemplazo", "square.and.arrow.up").opacity(0.4) }
@@ -40,15 +38,6 @@ struct Editor: View {
     status = "Mapa importado correctamente."
    case .failure(let error): status = "Error al importar: " + error.localizedDescription
    }
-  }.ignoresSafeArea() }
-  .fullScreenCover(isPresented: $importingImage) { FullDocumentPicker(types: [.image]) { result in
-   importingImage = false
-   do {
-    let url = try result.get()
-    let raw = try Data(contentsOf: url)
-    guard let png = FullPhotoPicker.Coordinator.prepareImage(raw) else { throw CocoaError(.fileReadCorruptFile) }
-    image = png; output = nil; status = "Imagen preparada desde Archivos."
-   } catch { status = "Error de imagen: " + error.localizedDescription }
   }.ignoresSafeArea() }
   .fullScreenCover(isPresented: $pickingPhoto) { FullPhotoPicker { result in
    pickingPhoto = false
@@ -112,7 +101,7 @@ struct FullPhotoPicker: UIViewControllerRepresentable {
   var config = PHPickerConfiguration()
   config.filter = .images
   config.selectionLimit = 1
-  config.preferredAssetRepresentationMode = .compatible
+  config.preferredAssetRepresentationMode = .current
   let picker = PHPickerViewController(configuration: config)
   picker.delegate = context.coordinator
   return picker
@@ -135,14 +124,26 @@ struct FullPhotoPicker: UIViewControllerRepresentable {
   }
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
    guard let provider = results.first?.itemProvider else { finish(.failure(CocoaError(.userCancelled))); return }
-   provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, error in
-    if let data, let png = Self.prepareImage(data) { self.finish(.success(png)); return }
-    provider.loadObject(ofClass: UIImage.self) { object, fallbackError in
-     if let ui = object as? UIImage, let raw = ui.jpegData(compressionQuality: 0.95), let png = Self.prepareImage(raw) {
+   let types = provider.registeredTypeIdentifiers.filter { UTType($0)?.conforms(to: .image) == true }
+   self.load(provider, types: types, index: 0, lastError: nil)
+  }
+  func load(_ provider: NSItemProvider, types: [String], index: Int, lastError: Error?) {
+   guard index < types.count else {
+    provider.loadObject(ofClass: UIImage.self) { object, error in
+     if let ui = object as? UIImage, let raw = ui.pngData(), let png = Self.prepareImage(raw) {
       self.finish(.success(png))
-     } else {
-      self.finish(.failure(fallbackError ?? error ?? CocoaError(.fileReadCorruptFile)))
-     }
+     } else { self.finish(.failure(error ?? lastError ?? CocoaError(.fileReadCorruptFile))) }
+    }
+    return
+   }
+   let type = types[index]
+   provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
+    if let url, let raw = try? Data(contentsOf: url), let png = Self.prepareImage(raw) {
+     self.finish(.success(png)); return
+    }
+    provider.loadDataRepresentation(forTypeIdentifier: type) { data, dataError in
+     if let data, let png = Self.prepareImage(data) { self.finish(.success(png)); return }
+     self.load(provider, types: types, index: index + 1, lastError: dataError ?? error ?? lastError)
     }
    }
   }
