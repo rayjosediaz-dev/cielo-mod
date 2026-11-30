@@ -14,7 +14,6 @@ struct Editor: View {
  @State private var mapSize = ""
  @State private var busy = false
  @State private var status = "Selecciona tu mapa y una imagen."
- private let server = "https://cielo-mod.onrender.com"
  var body: some View {
   ZStack { LinearGradient(colors: [.black, Color(red: 0.02, green: 0.09, blue: 0.22), .black], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea(); ScrollView { VStack(spacing: 12) {
    Image(systemName: "photo.on.rectangle.angled").font(.system(size: 48, weight: .bold)).foregroundStyle(.cyan).shadow(color: .blue, radius: 12)
@@ -23,7 +22,7 @@ struct Editor: View {
    Button { importing = true } label: { tile("Importar archivo", map.map { $0.lastPathComponent + " · " + mapSize } ?? "Seleccionar mapa original", "folder") }.disabled(busy)
    Button { pickingPhoto = true } label: { tile("Importar imagen", image == nil ? "Seleccionar foto" : "Imagen preparada", "photo.badge.plus") }.disabled(busy)
    if let image, let preview = UIImage(data: image) { Image(uiImage: preview).resizable().scaledToFit().frame(maxHeight: 150).clipShape(RoundedRectangle(cornerRadius: 12)) }
-   Button { Task { await replace() } } label: { tile("Reemplazar imágenes", "Procesar texturas del cielo", "arrow.triangle.2.circlepath") }.disabled(map == nil || image == nil || busy)
+   Button { Task { await replace() } } label: { tile("Reemplazar imágenes", "Modo experimental: validar mapa local", "arrow.triangle.2.circlepath") }.disabled(map == nil || image == nil || busy)
    if let output { ShareLink(item: output) { tile("Compartir archivo", output.lastPathComponent, "square.and.arrow.up") } } else { tile("Compartir archivo", "Disponible después del reemplazo", "square.and.arrow.up").opacity(0.4) }
    if busy { ProgressView() }
    Text(status).font(.footnote).foregroundStyle(.secondary)
@@ -47,10 +46,14 @@ struct Editor: View {
  }
  func tile(_ title: String, _ subtitle: String, _ icon: String) -> some View { HStack(spacing: 15) { Image(systemName: icon).font(.title2).foregroundStyle(.cyan).frame(width: 32); VStack(alignment: .leading) { Text(title).font(.headline).foregroundStyle(.white); Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }; Spacer(); Image(systemName: "chevron.right").foregroundStyle(.secondary) }.padding().frame(maxWidth: .infinity).background(Color(red: 0.03, green: 0.09, blue: 0.20), in: RoundedRectangle(cornerRadius: 15)).overlay(RoundedRectangle(cornerRadius: 15).stroke(Color.cyan.opacity(0.65), lineWidth: 1)).shadow(color: .blue.opacity(0.25), radius: 5) }
  @MainActor func replace() async {
-  guard let map, let image, let base = URL(string: server), base.scheme == "https", base.host != nil else { status = "Configura una URL HTTPS válida del servidor."; return }
+  guard let map, image != nil else { return }
   busy = true; output = nil; defer { busy = false }
-  do { let boundary = UUID().uuidString; var body = Data(); func part(_ name: String, _ filename: String, _ bytes: Data) { body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"; filename=\"\(filename)\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8)); body.append(bytes); body.append(Data("\r\n".utf8)) }; part("bundle", "map.bundle", try Data(contentsOf: map)); part("image", "image.png", image); body.append(Data("--\(boundary)--\r\n".utf8)); var req = URLRequest(url: base.appendingPathComponent("replace")); req.httpMethod = "POST"; req.timeoutInterval = 180; req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type"); let (data, response) = try await URLSession.shared.upload(for: req, from: body); guard let http = response as? HTTPURLResponse, http.statusCode == 200, data.starts(with: Data("UnityFS".utf8)) else { status = String(data: data.prefix(1000), encoding: .utf8) ?? "Error de procesamiento"; return }; let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); let file = dir.appendingPathComponent(map.lastPathComponent); try data.write(to: file, options: .atomic); output = file; status = "Archivo generado. Texturas: \(http.value(forHTTPHeaderField: "X-Replaced") ?? "?")" } catch { status = error.localizedDescription }
+  do {
+   let header = try await Task.detached(priority: .userInitiated) { try LocalUnityHeader.read(map) }.value
+   status = "UnityFS v\(header.version) · \(header.engineVersion). Lectura local correcta. Editor de texturas pendiente; no se generó archivo."
+  } catch { status = error.localizedDescription }
  }
+
 }
 
 struct FullDocumentPicker: UIViewControllerRepresentable {
