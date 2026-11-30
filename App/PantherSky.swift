@@ -97,55 +97,36 @@ struct FullDocumentPicker: UIViewControllerRepresentable {
 struct FullPhotoPicker: UIViewControllerRepresentable {
  var completion: (Result<Data, Error>) -> Void
  func makeCoordinator() -> Coordinator { Coordinator(self) }
- func makeUIViewController(context: Context) -> PHPickerViewController {
-  var config = PHPickerConfiguration()
-  config.filter = .images
-  config.selectionLimit = 1
-  config.preferredAssetRepresentationMode = .current
-  let picker = PHPickerViewController(configuration: config)
+ func makeUIViewController(context: Context) -> UIImagePickerController {
+  let picker = UIImagePickerController()
+  picker.sourceType = .photoLibrary
+  picker.mediaTypes = [UTType.image.identifier]
+  picker.allowsEditing = false
   picker.delegate = context.coordinator
   return picker
  }
- func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
- class Coordinator: NSObject, PHPickerViewControllerDelegate {
+ func updateUIViewController(_ uiViewController: UIImagePickerController, context: Context) {}
+ class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
   let parent: FullPhotoPicker
   init(_ parent: FullPhotoPicker) { self.parent = parent }
-  func finish(_ result: Result<Data, Error>) {
-   DispatchQueue.main.async { self.parent.completion(result) }
+  func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+   parent.completion(.failure(CocoaError(.userCancelled)))
   }
-  static func prepareImage(_ data: Data) -> Data? {
-   guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-    let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-     kCGImageSourceCreateThumbnailFromImageAlways: true,
-     kCGImageSourceCreateThumbnailWithTransform: true,
-     kCGImageSourceThumbnailMaxPixelSize: 4096
-    ] as CFDictionary) else { return nil }
-   return UIImage(cgImage: cg).pngData()
-  }
-  func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-   guard let provider = results.first?.itemProvider else { finish(.failure(CocoaError(.userCancelled))); return }
-   let types = provider.registeredTypeIdentifiers.filter { UTType($0)?.conforms(to: .image) == true }
-   self.load(provider, types: types, index: 0, lastError: nil)
-  }
-  func load(_ provider: NSItemProvider, types: [String], index: Int, lastError: Error?) {
-   guard index < types.count else {
-    provider.loadObject(ofClass: UIImage.self) { object, error in
-     if let ui = object as? UIImage, let raw = ui.pngData(), let png = Self.prepareImage(raw) {
-      self.finish(.success(png))
-     } else { self.finish(.failure(error ?? lastError ?? CocoaError(.fileReadCorruptFile))) }
-    }
-    return
+  func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+   guard let image = info[.originalImage] as? UIImage else {
+    parent.completion(.failure(CocoaError(.fileReadCorruptFile))); return
    }
-   let type = types[index]
-   provider.loadFileRepresentation(forTypeIdentifier: type) { url, error in
-    if let url, let raw = try? Data(contentsOf: url), let png = Self.prepareImage(raw) {
-     self.finish(.success(png)); return
-    }
-    provider.loadDataRepresentation(forTypeIdentifier: type) { data, dataError in
-     if let data, let png = Self.prepareImage(data) { self.finish(.success(png)); return }
-     self.load(provider, types: types, index: index + 1, lastError: dataError ?? error ?? lastError)
-    }
+   let longest = max(image.size.width, image.size.height)
+   guard longest > 0 else { parent.completion(.failure(CocoaError(.fileReadCorruptFile))); return }
+   let scale = min(1, 4096 / longest)
+   let size = CGSize(width: max(1, image.size.width * scale), height: max(1, image.size.height * scale))
+   let format = UIGraphicsImageRendererFormat()
+   format.scale = 1
+   let normalized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+    image.draw(in: CGRect(origin: .zero, size: size))
    }
+   guard let data = normalized.pngData() else { parent.completion(.failure(CocoaError(.fileWriteUnknown))); return }
+   parent.completion(.success(data))
   }
  }
 }
