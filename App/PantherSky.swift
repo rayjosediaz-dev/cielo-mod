@@ -2,11 +2,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 import PhotosUI
 import UIKit
+import ImageIO
 
 @main struct PantherSky: App { var body: some Scene { WindowGroup { Editor() } } }
 struct Editor: View {
  @State private var map: URL?
- @State private var photo: PhotosPickerItem?
  @State private var image: Data?
  @State private var output: URL?
  @State private var importing = false
@@ -39,11 +39,13 @@ struct Editor: View {
    case .failure(let error): status = "Error al importar: " + error.localizedDescription
    }
   }.ignoresSafeArea() }
-  .fullScreenCover(isPresented: $pickingPhoto) { FullPhotoPicker { data in
+  .fullScreenCover(isPresented: $pickingPhoto) { FullPhotoPicker { result in
    pickingPhoto = false
-   if let data, let ui = UIImage(data: data), let png = ui.pngData() { image = png; output = nil; status = "Imagen preparada." } else { status = "No se pudo cargar la imagen." }
+   switch result {
+   case .success(let data): image = data; output = nil; status = "Imagen preparada."
+   case .failure(let error): status = "Error de imagen: " + error.localizedDescription
+   }
   }.ignoresSafeArea() }
-  .onChange(of: photo) { _, item in Task { image = nil; output = nil; do { guard let data = try await item?.loadTransferable(type: Data.self), let ui = UIImage(data: data), let png = ui.pngData() else { status = "Imagen no válida"; return }; image = png; status = "Imagen preparada." } catch { status = error.localizedDescription } } }
  }
  func tile(_ title: String, _ subtitle: String, _ icon: String) -> some View { HStack(spacing: 15) { Image(systemName: icon).font(.title2).foregroundStyle(.cyan).frame(width: 32); VStack(alignment: .leading) { Text(title).font(.headline).foregroundStyle(.white); Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }; Spacer(); Image(systemName: "chevron.right").foregroundStyle(.secondary) }.padding().frame(maxWidth: .infinity).background(Color(red: 0.03, green: 0.09, blue: 0.20), in: RoundedRectangle(cornerRadius: 15)).overlay(RoundedRectangle(cornerRadius: 15).stroke(Color.cyan.opacity(0.65), lineWidth: 1)).shadow(color: .blue.opacity(0.25), radius: 5) }
  static func validOutput(_ data: Data, original: URL) -> Bool {
@@ -92,12 +94,13 @@ struct FullDocumentPicker: UIViewControllerRepresentable {
  }
 }
 struct FullPhotoPicker: UIViewControllerRepresentable {
- var completion: (Data?) -> Void
+ var completion: (Result<Data, Error>) -> Void
  func makeCoordinator() -> Coordinator { Coordinator(self) }
  func makeUIViewController(context: Context) -> PHPickerViewController {
   var config = PHPickerConfiguration()
   config.filter = .images
   config.selectionLimit = 1
+  config.preferredAssetRepresentationMode = .compatible
   let picker = PHPickerViewController(configuration: config)
   picker.delegate = context.coordinator
   return picker
@@ -106,11 +109,29 @@ struct FullPhotoPicker: UIViewControllerRepresentable {
  class Coordinator: NSObject, PHPickerViewControllerDelegate {
   let parent: FullPhotoPicker
   init(_ parent: FullPhotoPicker) { self.parent = parent }
+  func finish(_ result: Result<Data, Error>) {
+   DispatchQueue.main.async { self.parent.completion(result) }
+  }
+  func prepare(_ data: Data) -> Data? {
+   guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+    let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+     kCGImageSourceCreateThumbnailFromImageAlways: true,
+     kCGImageSourceCreateThumbnailWithTransform: true,
+     kCGImageSourceThumbnailMaxPixelSize: 4096
+    ] as CFDictionary) else { return nil }
+   return UIImage(cgImage: cg).pngData()
+  }
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
-   guard let provider = results.first?.itemProvider else { parent.completion(nil); return }
-   provider.loadObject(ofClass: UIImage.self) { object, _ in
-    let data = (object as? UIImage)?.pngData()
-    DispatchQueue.main.async { self.parent.completion(data) }
+   guard let provider = results.first?.itemProvider else { finish(.failure(CocoaError(.userCancelled))); return }
+   provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, error in
+    if let data, let png = self.prepare(data) { self.finish(.success(png)); return }
+    provider.loadObject(ofClass: UIImage.self) { object, fallbackError in
+     if let ui = object as? UIImage, let raw = ui.jpegData(compressionQuality: 0.95), let png = self.prepare(raw) {
+      self.finish(.success(png))
+     } else {
+      self.finish(.failure(fallbackError ?? error ?? CocoaError(.fileReadCorruptFile)))
+     }
+    }
    }
   }
  }
