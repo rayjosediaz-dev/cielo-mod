@@ -14,7 +14,7 @@ struct Editor: View {
  @State private var mapSize = ""
  @State private var busy = false
  @State private var status = "Selecciona tu mapa y una imagen."
- @AppStorage("server") private var server = ""
+ private let server = "https://cielo-mod.onrender.com"
  var body: some View {
   ZStack { LinearGradient(colors: [.black, Color(red: 0.02, green: 0.09, blue: 0.22), .black], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea(); ScrollView { VStack(spacing: 12) {
    Image(systemName: "photo.on.rectangle.angled").font(.system(size: 48, weight: .bold)).foregroundStyle(.cyan).shadow(color: .blue, radius: 12)
@@ -27,7 +27,6 @@ struct Editor: View {
    if let output { ShareLink(item: output) { tile("Compartir archivo", output.lastPathComponent, "square.and.arrow.up") } } else { tile("Compartir archivo", "Disponible después del reemplazo", "square.and.arrow.up").opacity(0.4) }
    if busy { ProgressView() }
    Text(status).font(.footnote).foregroundStyle(.secondary)
-   DisclosureGroup("Configuración del servidor") { TextField("https://tu-servidor.example", text: $server).textInputAutocapitalization(.never).keyboardType(.URL).textFieldStyle(.roundedBorder); Text("El mapa y la foto se envían al servidor configurado para procesarlos.").font(.caption) }
   }.padding(16).frame(maxWidth: .infinity) }.frame(maxWidth: .infinity, maxHeight: .infinity) }.preferredColorScheme(.dark).statusBarHidden(true)
   .fullScreenCover(isPresented: $importing) { FullDocumentPicker { result in
    importing = false
