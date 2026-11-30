@@ -1,0 +1,16 @@
+name: PantherSky
+options:
+  deploymentTarget:
+    iOS: '17.0'
+targets:
+  PantherSky:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.panther.skyeditor
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Panther Sky Editor
+        TARGETED_DEVICE_FAMILY: '1'
+        SWIFT_VERSION: '5.0'
