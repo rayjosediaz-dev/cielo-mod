@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import PhotosUI
+import UIKit
 
 @main struct PantherSky: App { var body: some Scene { WindowGroup { Editor() } } }
 struct Editor: View {
@@ -9,31 +10,99 @@ struct Editor: View {
  @State private var image: Data?
  @State private var output: URL?
  @State private var importing = false
+ @State private var pickingPhoto = false
+ @State private var mapSize = ""
  @State private var busy = false
  @State private var status = "Selecciona tu mapa y una imagen."
  @AppStorage("server") private var server = ""
  var body: some View {
-  NavigationStack { ScrollView { VStack(spacing: 18) {
-   Image(systemName: "photo.on.rectangle.angled").font(.system(size: 54)).foregroundStyle(.blue)
+  ZStack { LinearGradient(colors: [.black, Color(red: 0.02, green: 0.09, blue: 0.22), .black], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea(); ScrollView { VStack(spacing: 12) {
+   Image(systemName: "photo.on.rectangle.angled").font(.system(size: 48, weight: .bold)).foregroundStyle(.cyan).shadow(color: .blue, radius: 12)
    Text("Panther Sky Editor").font(.largeTitle.bold())
    Text("Editor de texturas Unity · iOS").foregroundStyle(.secondary)
-   Button { importing = true } label: { tile("Importar archivo", map?.lastPathComponent ?? "Seleccionar mapa original", "folder") }.disabled(busy)
-   PhotosPicker(selection: $photo, matching: .images) { tile("Importar imagen", image == nil ? "Seleccionar foto" : "Imagen preparada", "photo.badge.plus") }.disabled(busy)
+   Button { importing = true } label: { tile("Importar archivo", map.map { $0.lastPathComponent + " · " + mapSize } ?? "Seleccionar mapa original", "folder") }.disabled(busy)
+   Button { pickingPhoto = true } label: { tile("Importar imagen", image == nil ? "Seleccionar foto" : "Imagen preparada", "photo.badge.plus") }.disabled(busy)
    if let image, let preview = UIImage(data: image) { Image(uiImage: preview).resizable().scaledToFit().frame(maxHeight: 150).clipShape(RoundedRectangle(cornerRadius: 12)) }
    Button { Task { await replace() } } label: { tile("Reemplazar imágenes", "Procesar texturas del cielo", "arrow.triangle.2.circlepath") }.disabled(map == nil || image == nil || busy)
    if let output { ShareLink(item: output) { tile("Compartir archivo", output.lastPathComponent, "square.and.arrow.up") } } else { tile("Compartir archivo", "Disponible después del reemplazo", "square.and.arrow.up").opacity(0.4) }
    if busy { ProgressView() }
    Text(status).font(.footnote).foregroundStyle(.secondary)
    DisclosureGroup("Configuración del servidor") { TextField("https://tu-servidor.example", text: $server).textInputAutocapitalization(.never).keyboardType(.URL).textFieldStyle(.roundedBorder); Text("El mapa y la foto se envían al servidor configurado para procesarlos.").font(.caption) }
-  }.padding() }.background(Color(red: 0.05, green: 0.08, blue: 0.13)) }.preferredColorScheme(.dark)
-  .fileImporter(isPresented: $importing, allowedContentTypes: [.data], allowsMultipleSelection: false) { result in
-   do { guard let url = try result.get().first else { return }; let access = url.startAccessingSecurityScopedResource(); defer { if access { url.stopAccessingSecurityScopedResource() } }; let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); let copy = dir.appendingPathComponent(url.lastPathComponent); try FileManager.default.copyItem(at: url, to: copy); map = copy; output = nil; status = "Mapa importado." } catch { status = error.localizedDescription }
-  }.onChange(of: photo) { _, item in Task { image = nil; output = nil; do { guard let data = try await item?.loadTransferable(type: Data.self), let ui = UIImage(data: data), let png = ui.pngData() else { status = "Imagen no válida"; return }; image = png; status = "Imagen preparada." } catch { status = error.localizedDescription } } }
+  }.padding(16).frame(maxWidth: .infinity) }.frame(maxWidth: .infinity, maxHeight: .infinity) }.preferredColorScheme(.dark).statusBarHidden(true)
+  .fullScreenCover(isPresented: $importing) { FullDocumentPicker { result in
+   importing = false
+   switch result {
+   case .success(let url):
+    map = url; output = nil
+    let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+    mapSize = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+    status = "Mapa importado correctamente."
+   case .failure(let error): status = "Error al importar: " + error.localizedDescription
+   }
+  }.ignoresSafeArea() }
+  .fullScreenCover(isPresented: $pickingPhoto) { FullPhotoPicker { data in
+   pickingPhoto = false
+   if let data, let ui = UIImage(data: data), let png = ui.pngData() { image = png; output = nil; status = "Imagen preparada." } else { status = "No se pudo cargar la imagen." }
+  }.ignoresSafeArea() }
+  .onChange(of: photo) { _, item in Task { image = nil; output = nil; do { guard let data = try await item?.loadTransferable(type: Data.self), let ui = UIImage(data: data), let png = ui.pngData() else { status = "Imagen no válida"; return }; image = png; status = "Imagen preparada." } catch { status = error.localizedDescription } } }
  }
- func tile(_ title: String, _ subtitle: String, _ icon: String) -> some View { HStack(spacing: 15) { Image(systemName: icon).font(.title2).foregroundStyle(.blue).frame(width: 32); VStack(alignment: .leading) { Text(title).font(.headline).foregroundStyle(.white); Text(subtitle).font(.caption).foregroundStyle(.secondary) }; Spacer(); Image(systemName: "chevron.right").foregroundStyle(.secondary) }.padding().frame(maxWidth: .infinity).background(Color(red: 0.11, green: 0.17, blue: 0.25), in: RoundedRectangle(cornerRadius: 15)) }
+ func tile(_ title: String, _ subtitle: String, _ icon: String) -> some View { HStack(spacing: 15) { Image(systemName: icon).font(.title2).foregroundStyle(.cyan).frame(width: 32); VStack(alignment: .leading) { Text(title).font(.headline).foregroundStyle(.white); Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2) }; Spacer(); Image(systemName: "chevron.right").foregroundStyle(.secondary) }.padding().frame(maxWidth: .infinity).background(Color(red: 0.03, green: 0.09, blue: 0.20), in: RoundedRectangle(cornerRadius: 15)).overlay(RoundedRectangle(cornerRadius: 15).stroke(Color.cyan.opacity(0.65), lineWidth: 1)).shadow(color: .blue.opacity(0.25), radius: 5) }
  @MainActor func replace() async {
   guard let map, let image, let base = URL(string: server), base.scheme == "https", base.host != nil else { status = "Configura una URL HTTPS válida del servidor."; return }
   busy = true; output = nil; defer { busy = false }
   do { let boundary = UUID().uuidString; var body = Data(); func part(_ name: String, _ filename: String, _ bytes: Data) { body.append(Data("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"; filename=\"\(filename)\"\r\nContent-Type: application/octet-stream\r\n\r\n".utf8)); body.append(bytes); body.append(Data("\r\n".utf8)) }; part("bundle", "map.bundle", try Data(contentsOf: map)); part("image", "image.png", image); body.append(Data("--\(boundary)--\r\n".utf8)); var req = URLRequest(url: base.appendingPathComponent("replace")); req.httpMethod = "POST"; req.timeoutInterval = 180; req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type"); let (data, response) = try await URLSession.shared.upload(for: req, from: body); guard let http = response as? HTTPURLResponse, http.statusCode == 200, data.starts(with: Data("UnityFS".utf8)) else { status = String(data: data.prefix(1000), encoding: .utf8) ?? "Error de procesamiento"; return }; let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString); try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); let file = dir.appendingPathComponent(map.lastPathComponent); try data.write(to: file, options: .atomic); output = file; status = "Archivo generado. Texturas: \(http.value(forHTTPHeaderField: "X-Replaced") ?? "?")" } catch { status = error.localizedDescription }
+ }
+}
+
+struct FullDocumentPicker: UIViewControllerRepresentable {
+ var completion: (Result<URL, Error>) -> Void
+ func makeCoordinator() -> Coordinator { Coordinator(self) }
+ func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+  let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: true)
+  picker.delegate = context.coordinator
+  picker.allowsMultipleSelection = false
+  return picker
+ }
+ func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+ class Coordinator: NSObject, UIDocumentPickerDelegate {
+  let parent: FullDocumentPicker
+  init(_ parent: FullDocumentPicker) { self.parent = parent }
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { parent.completion(.failure(CocoaError(.userCancelled))) }
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+   guard let url = urls.first else { parent.completion(.failure(CocoaError(.fileNoSuchFile))); return }
+   let access = url.startAccessingSecurityScopedResource()
+   defer { if access { url.stopAccessingSecurityScopedResource() } }
+   do {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let copy = dir.appendingPathComponent(url.lastPathComponent)
+    try FileManager.default.copyItem(at: url, to: copy)
+    parent.completion(.success(copy))
+   } catch { parent.completion(.failure(error)) }
+  }
+ }
+}
+struct FullPhotoPicker: UIViewControllerRepresentable {
+ var completion: (Data?) -> Void
+ func makeCoordinator() -> Coordinator { Coordinator(self) }
+ func makeUIViewController(context: Context) -> PHPickerViewController {
+  var config = PHPickerConfiguration()
+  config.filter = .images
+  config.selectionLimit = 1
+  let picker = PHPickerViewController(configuration: config)
+  picker.delegate = context.coordinator
+  return picker
+ }
+ func updateUIViewController(_ uiViewController: PHPickerViewController, context: Context) {}
+ class Coordinator: NSObject, PHPickerViewControllerDelegate {
+  let parent: FullPhotoPicker
+  init(_ parent: FullPhotoPicker) { self.parent = parent }
+  func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
+   guard let provider = results.first?.itemProvider else { parent.completion(nil); return }
+   provider.loadObject(ofClass: UIImage.self) { object, _ in
+    let data = (object as? UIImage)?.pngData()
+    DispatchQueue.main.async { self.parent.completion(data) }
+   }
+  }
  }
 }
