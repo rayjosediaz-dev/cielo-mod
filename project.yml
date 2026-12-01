@@ -6,12 +6,18 @@ targets:
   PantherSky:
     type: application
     platform: iOS
-    sources: [App]
+    sources:
+      - path: App
+        excludes:
+          - layout.json
+      - path: App/layout.json
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.panther.skyeditor
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Panther Sky Editor
+        INFOPLIST_KEY_CFBundleDisplayName: Panther iOS Tools
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: "Selecciona imágenes para editar texturas del cielo."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIStatusBarHidden: YES
         TARGETED_DEVICE_FAMILY: '1'
