@@ -4,7 +4,7 @@ import PhotosUI
 import UIKit
 import ImageIO
 
-@main struct PantherSky: App { var body: some Scene { WindowGroup { Editor() } } }
+@main struct PantherSky: App { var body: some Scene { WindowGroup { PantherHub() } } }
 struct Editor: View {
  @State private var map: URL?
  @State private var image: Data?
