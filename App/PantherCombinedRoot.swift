@@ -11,11 +11,11 @@ struct PantherCombinedRoot<Content: View>: View {
 
     var body: some View {
         TabView(selection: $selection) {
-            panther
-                .tabItem { Label("Panther iOS", systemImage: "shield.fill") }
-                .tag(0)
             Editor()
                 .tabItem { Label("Cielo Mod", systemImage: "cloud.sun.fill") }
+                .tag(0)
+            panther
+                .tabItem { Label("Panther iOS", systemImage: "shield.fill") }
                 .tag(1)
             MainView()
                 .tabItem { Label("Asset Editor", systemImage: "cube.transparent.fill") }
