@@ -1,0 +1,76 @@
+name: Cielo Mod + Panther iOS original
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'App/**'
+      - 'scripts/**'
+      - '.github/workflows/build-panther-completo.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - name: Descargar Cielo Mod
+        uses: actions/checkout@v4
+        with:
+          path: cielo-mod
+
+      - name: Descargar Panther iOS original sin alterarlo
+        run: git clone --depth 1 --branch main https://github.com/rayjosediaz-dev/panther-ios-para-ir-modificando.git panther-original
+
+      - name: Combinar pantallas y funcionalidades
+        run: python3 cielo-mod/scripts/combine_panther.py cielo-mod panther-original
+
+      - name: Añadir archivos al proyecto Xcode de Panther
+        run: |
+          gem install xcodeproj --no-document
+          ruby - <<'RUBY'
+          require 'xcodeproj'
+          project = Xcodeproj::Project.open('panther-original/ThreeOneOSFive.xcodeproj')
+          app_target = project.targets.find { |t| t.name == '3105' }
+          abort 'No se encontró el target original 3105' unless app_target
+          app_group = project.main_group.find_subpath('ThreeOneOSFive', false)
+          abort 'No se encontró el grupo ThreeOneOSFive' unless app_group
+          %w[PantherSky.swift AssetEditor.swift PantherCombinedRoot.swift].each do |file|
+            ref = app_group.files.find { |entry| entry.path == file } || app_group.new_file(file)
+            app_target.source_build_phase.add_file_reference(ref, true)
+          end
+          ref = app_group.files.find { |entry| entry.path == 'layout.json' } || app_group.new_file('layout.json')
+          app_target.resources_build_phase.add_file_reference(ref, true)
+          project.save
+          RUBY
+
+      - name: Compilar app unificada para iPhone
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project panther-original/ThreeOneOSFive.xcodeproj \
+            -scheme 3105 \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Empaquetar una sola IPA
+        run: |
+          set -euo pipefail
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' -type d -print -quit)
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry CieloMod-Panther-iOS-unsigned.ipa Payload
+
+      - name: Subir IPA descargable
+        uses: actions/upload-artifact@v4
+        with:
+          name: CieloMod-Panther-iOS-completo
+          path: CieloMod-Panther-iOS-unsigned.ipa
+          if-no-files-found: error
