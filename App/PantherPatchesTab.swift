@@ -114,7 +114,7 @@ final class PantherHubSession: ObservableObject {
     }
 
     func refresh() async {
-        guard signedIn, !busy else { return }
+        guard signedIn else { return }
         busy = true
         defer { busy = false }
         do {
