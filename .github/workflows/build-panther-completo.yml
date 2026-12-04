@@ -1,18 +1,13 @@
-name: Cielo Mod + Panther iOS original
+name: Legacy combined build (disabled)
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - 'App/**'
-      - 'scripts/**'
-      - '.github/workflows/build-panther-completo.yml'
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: ${{ false }}
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
