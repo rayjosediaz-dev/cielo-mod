@@ -22,18 +22,22 @@ shutil.copy2(assets / "layout.json", dst / "layout.json")
 
 app = dst / "App.swift"
 text = app.read_text(encoding="utf-8")
-old = '''} else if pantherSession.role == "patches" {
+old = '''if pantherSession.role == nil {
+                        PantherLoginView(session: pantherSession)
+                    } else if pantherSession.role == "patches" {
                         PantherAssignedPatchesView(session: pantherSession)
                     } else {
                         ContentView()
                     }'''
-new = '''} else if pantherSession.role == "patches" {
-                        PantherCombinedRoot {
-                            PantherAssignedPatchesView(session: pantherSession)
-                        }
-                    } else {
-                        PantherCombinedRoot {
-                            ContentView()
+new = '''PantherCombinedRoot {
+                        Group {
+                            if pantherSession.role == nil {
+                                PantherLoginView(session: pantherSession)
+                            } else if pantherSession.role == "patches" {
+                                PantherAssignedPatchesView(session: pantherSession)
+                            } else {
+                                ContentView()
+                            }
                         }
                     }'''
 if text.count(old) != 1:
